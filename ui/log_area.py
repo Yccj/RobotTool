@@ -1,3 +1,4 @@
+import threading
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, scrolledtext
 
@@ -30,10 +31,23 @@ class LogArea:
         export_log_btn.pack(side=tk.LEFT, padx=5)
     
     def append_log(self, message):
-        """添加日志"""
-        self.log_text.insert(tk.END, message + "\n")
-        self.log_text.see(tk.END)
-        self.log_text.update_idletasks()
+        """添加日志（线程安全：非主线程调用时经 after 转发到主线程）"""
+        def _do():
+            try:
+                self.log_text.insert(tk.END, message + "\n")
+                self.log_text.see(tk.END)
+                if threading.current_thread() is threading.main_thread():
+                    self.log_text.update_idletasks()
+            except Exception:
+                pass
+
+        if threading.current_thread() is threading.main_thread():
+            _do()
+        else:
+            try:
+                self.log_text.after(0, _do)
+            except Exception:
+                pass
     
     def clear_log(self):
         """清空日志"""

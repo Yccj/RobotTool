@@ -1,6 +1,8 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 from models import ServerConnection
+from ui.file_area import FileArea 
+from config import BackupConfig
 
 
 class ConnectionArea:
@@ -13,6 +15,9 @@ class ConnectionArea:
         self.on_disconnect_callback = on_disconnect_callback
         
         self.ssh_service = None  # 将在外部设置
+        self.on_path_changed_callback = None  # 将在外部设置（可选）
+        self.refresh_files_callback = None  # 将在外部设置（可选）
+        self.on_server_selected_callback = None  # 服务器选择变化回调（可选）
         self._create_widgets()
     
     def set_ssh_service(self, ssh_service):
@@ -23,6 +28,19 @@ class ConnectionArea:
     def set_on_path_changed_callback(self, callback):
         """设置路径改变回调函数"""
         self.on_path_changed_callback = callback
+
+    def set_refresh_files_callback(self, callback):
+        """设置刷新文件列表回调函数（用于授权等操作后刷新文件列表）"""
+        self.refresh_files_callback = callback
+
+    def set_on_server_selected_callback(self, callback):
+        """设置服务器选择变化回调函数（用于同步到其他页面）"""
+        self.on_server_selected_callback = callback
+
+    def _notify_server_selected(self):
+        """通知外部当前服务器选择已变化"""
+        if self.on_server_selected_callback:
+            self.on_server_selected_callback(self.server_var.get().strip())
     
     def _create_widgets(self):
         """创建界面组件"""
@@ -48,13 +66,15 @@ class ConnectionArea:
         self.server_combo.bind("<<ComboboxSelected>>", self._on_server_selected)
         self.server_combo.bind("<Return>", self._on_server_enter)
         self.server_combo.bind("<FocusOut>", self._on_server_focus_out)
+        # 修复：首次点击下拉箭头不展开的问题（tkinter Combobox 焦点问题）
+        self.server_combo.bind("<Button-1>", self._on_server_combo_click, add='+')
         
         # IP验证标签
         self.ip_validation_label = ttk.Label(server_frame, text="", foreground="red")
         self.ip_validation_label.pack(side=tk.LEFT, padx=5)
         
         # 刷新服务器按钮
-        refresh_server_btn = ttk.Button(connection_frame, text="刷新", command=self._refresh_servers)
+        refresh_server_btn = ttk.Button(connection_frame, text="清除", command=self._refresh_servers)
         refresh_server_btn.grid(row=0, column=3, sticky=tk.W, padx=(5, 0))
         
         # 目标路径选择 - 修改为可编辑
@@ -104,7 +124,12 @@ class ConnectionArea:
         self.restart_hrcps_btn = ttk.Button(btn_frame, text="重启HRCPS", 
                                         command=self._restart_hrcps, state=tk.DISABLED)
         self.restart_hrcps_btn.pack(side=tk.LEFT, padx=5)
-        
+
+        # 新增：授权按钮
+        self.auth_btn = ttk.Button(btn_frame, text="目录授权(777)",
+                                   command=self._authorize_directory, state=tk.DISABLED)
+        self.auth_btn.pack(side=tk.LEFT, padx=5)
+
         # 更新服务器下拉框值
         self._update_server_combo_values()
     
@@ -115,11 +140,16 @@ class ConnectionArea:
         all_values = server_names + recent_ips
         self.server_combo['values'] = all_values
     
+    def _on_server_combo_click(self, event):
+        """点击下拉框时确保控件获得焦点，避免首次点击不展开列表"""
+        self.server_combo.focus_set()
+
     def _on_server_selected(self, event):
         """服务器下拉框选择事件"""
-        server_name = self.server_var.get()
+        server_name = self.server_combo.get().strip()
         self.logger(f"已选择服务器: {server_name}")
         self._update_ip_validation_label()
+        self._notify_server_selected()
     
     def _on_server_enter(self, event):
         """服务器输入框回车事件"""
@@ -138,7 +168,7 @@ class ConnectionArea:
         """处理服务器输入"""
         if not input_text:
             return
-        
+
         if self.config.is_ip_address(input_text):
             self.ip_validation_label.config(text="✓", foreground="green")
             self.logger(f"已输入IP地址: {input_text}")
@@ -152,6 +182,7 @@ class ConnectionArea:
             else:
                 self.ip_validation_label.config(text="?", foreground="orange")
                 self.logger(f"输入的内容既不是IP地址也不是预设服务器: {input_text}")
+        self._notify_server_selected()
     
     def _update_ip_validation_label(self):
         """更新IP验证标签"""
@@ -337,6 +368,7 @@ class ConnectionArea:
             self.connect_btn.config(state=tk.DISABLED)
             self.disconnect_btn.config(state=tk.NORMAL)
             self.restart_hrcps_btn.config(state=tk.NORMAL)
+            self.auth_btn.config(state=tk.NORMAL)
             
             # 回调（传递显示名称和实际路径）
             self.on_connect_callback({
@@ -360,6 +392,7 @@ class ConnectionArea:
             self.connect_btn.config(state=tk.NORMAL)
             self.disconnect_btn.config(state=tk.DISABLED)
             self.restart_hrcps_btn.config(state=tk.DISABLED)
+            self.auth_btn.config(state=tk.DISABLED)
             
             self.on_disconnect_callback()
             self.logger("已断开服务器连接")
@@ -391,4 +424,44 @@ class ConnectionArea:
         except Exception as e:
             error_msg = f"执行重启命令时出错: {str(e)}"
             messagebox.showerror("重启失败", error_msg)
+            self.logger(error_msg)
+
+    def _authorize_directory(self):
+        """授权当前目录 (sudo chmod 777)"""
+        try:
+            if self.ssh_service is None or not self.ssh_service.is_connected:
+                messagebox.showwarning("授权失败", "请先连接服务器")
+                return
+            
+            current_path = self.ssh_service.current_path
+            if not current_path:
+                messagebox.showwarning("授权失败", "无法获取当前目录")
+                return
+            
+            # 确认授权
+            confirm = messagebox.askyesno(
+                "确认授权", 
+                f"确定要对目录 '{current_path}' 执行 chmod 777 吗？"
+            )
+            if not confirm:
+                return
+            
+            self.logger(f"正在对目录 '{current_path}' 执行授权...")
+            
+            # 执行 chmod 777 命令
+            success = self.ssh_service.set_directory_permission(current_path, "777")
+            
+            if success:
+                self.logger(f"✅ 目录授权成功: {current_path}")
+                # 刷新文件列表（通过回调，避免直接依赖 FileArea）
+                if hasattr(self, 'refresh_files_callback') and self.refresh_files_callback:
+                    self.refresh_files_callback()
+                messagebox.showinfo("授权成功", f"目录 '{current_path}' 已成功授权 (chmod 777)")
+            else:
+                self.logger(f"❌ 目录授权失败: {current_path}")
+                messagebox.showerror("授权失败", f"无法对目录 '{current_path}' 执行授权，请检查权限")
+                
+        except Exception as e:
+            error_msg = f"授权过程出错: {str(e)}"
+            messagebox.showerror("授权失败", error_msg)
             self.logger(error_msg)

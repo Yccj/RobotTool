@@ -9,13 +9,18 @@ import tkinter as tk
 import sys
 import traceback
 
+try:
+    from tkinterdnd2 import TkinterDnD
+except ImportError:
+    TkinterDnD = None
+
 from ui.main_window import BackupTool
 
 
 def main():
     """主函数"""
     try:
-        root = tk.Tk()
+        root = TkinterDnD.Tk() if TkinterDnD is not None else tk.Tk()
         app = BackupTool(root)
         root.mainloop()
     except Exception as e:
@@ -26,4 +31,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-    

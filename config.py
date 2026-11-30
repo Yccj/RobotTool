@@ -24,6 +24,18 @@ class BackupConfig:
                 {
                     "name": "程序文件",
                     "path": "/home/ftp/RobotApp/"
+                },
+                {
+                    "name": "日志文件",
+                    "path": "/home/ftp/log/"
+                },
+                {
+                    "name": "CDS日志目录",
+                    "path": "/usr/local/bin/Robot/CodeSys/CSbin/Platforms/Linux/Bin/"
+                },
+                {
+                    "name": "HRC日志目录",
+                    "path": "/usr/local/bin/Robot/HRCPS/"
                 }
             ],
             "servers": [
@@ -68,7 +80,27 @@ class BackupConfig:
                 "S30-1800": ["S30"],
                 "default": []
             },
-            "recent_ips": []
+            "recent_ips": [],
+            "packing_poses": {
+                "E03": [90, 0, 145, 0, 0, 0], "E05": [90, 0, 145, 0, 0, 0],
+                "E05-L": [90, 0, 145, 0, 35, 0], "E10": [90, 0, 145, 0, 35, 0],
+                "E10-L": [90, 0, 145, 0, 35, 0], "E15": [90, 0, 145, 0, 35, 0],
+                "E18": [90, 0, 145, 0, 35, 0], "E20": [90, 0, 145, 0, 35, 0],
+                "S05": [180, -90, -155, -115, 180, -90],
+                "S05-L": [180, -90, -165, -105, 180, -90],
+                "S10-1300": [180, -90, -165, -105, 180, -90],
+                "S20-1100": [180, -90, -155, -115, 180, -90],
+                "S20-1300": [180, -90, -155, -115, 180, -90],
+                "S20-1700": [180, -90, -165, -105, 180, -90],
+                "S25": [180, 0, -160, -110, 0, -90],
+                "S30-1300": [180, 0, -155, -115, -180, 180],
+                "S30-1800": [180, 0, -165, -105, 0, -90],
+                "E12": [0, 0, 155, 0, 25, 0],
+                "S35-1650": [180, 0, -165, -105, 0],
+                "S35-1800": [180, 0, -165, -105, 0],
+                "S50": [180, 0, -162, 72, 0, 90],
+                "S50-5轴": [180, 0, -162, 72, 0]
+            }
         }
     
     def save_config(self) -> None:
@@ -92,6 +124,22 @@ class BackupConfig:
                                 self.config[key].update(loaded_config[key])
                             else:
                                 self.config[key] = loaded_config[key]
+                    # 补齐缺失的预设路径（按 name 去重合并默认值，避免旧配置缺少新条目）
+                    default_paths = {
+                        p["name"]: p["path"]
+                        for p in self._default_preset_paths()
+                    }
+                    merged_names = set()
+                    merged_paths = []
+                    for p in self.config.get("preset_paths", []):
+                        name = p.get("name", "")
+                        if name and name not in merged_names:
+                            merged_names.add(name)
+                            merged_paths.append(p)
+                    for name, path in default_paths.items():
+                        if name not in merged_names:
+                            merged_paths.append({"name": name, "path": path})
+                    self.config["preset_paths"] = merged_paths
             except Exception as e:
                 print(f"加载配置文件时出错: {e}")
     
@@ -172,7 +220,18 @@ class BackupConfig:
     def get_servers(self) -> List[Dict[str, Any]]:
         """获取所有服务器配置"""
         return self.config.get("servers", [])
-    
+
+    def _default_preset_paths(self) -> List[Dict[str, str]]:
+        """返回内置默认预设路径（用于旧配置补齐）"""
+        return [
+            {"name": "HRCPS文件",  "path": "/usr/local/etc/HRCPS/"},
+            {"name": "hard文件",   "path": "/usr/local/bin/Robot/HRCPS/hard/"},
+            {"name": "程序文件",   "path": "/home/ftp/RobotApp/"},
+            {"name": "日志文件",   "path": "/home/ftp/log/"},
+            {"name": "CDS日志目录", "path": "/usr/local/bin/Robot/CodeSys/CSbin/Platforms/Linux/Bin/"},
+            {"name": "HRC日志目录", "path": "/usr/local/bin/Robot/HRCPS/"},
+        ]
+
     def get_preset_paths(self) -> List[Dict[str, str]]:
         """获取预设路径"""
         return self.config.get("preset_paths", [])

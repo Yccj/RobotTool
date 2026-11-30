@@ -13,7 +13,7 @@ class FileEditorDialog:
         self.on_save_callback = on_save_callback
         self.logger = logger
         self.temp_file = None
-        self.encoding = "utf-8"
+        self.encoding = "gbk"
         
         self._create_dialog()
         self._load_file()
@@ -60,9 +60,9 @@ class FileEditorDialog:
         encoding_frame.pack(side=tk.RIGHT)
         
         ttk.Label(encoding_frame, text="编码:").pack(side=tk.LEFT)
-        self.encoding_var = tk.StringVar(value="utf-8")
+        self.encoding_var = tk.StringVar(value="gbk")
         encoding_combo = ttk.Combobox(encoding_frame, textvariable=self.encoding_var,
-                                     values=["utf-8", "gbk", "gb2312", "utf-16", "ascii"],
+                                     values=["gbk", "gb2312", "utf-8", "utf-16", "ascii"],
                                      state="readonly", width=10)
         encoding_combo.pack(side=tk.LEFT, padx=(5, 0))
         encoding_combo.bind("<<ComboboxSelected>>", self._on_encoding_changed)
@@ -132,9 +132,15 @@ class FileEditorDialog:
             self.encoding = self._detect_encoding(temp_path)
             self.encoding_var.set(self.encoding)
             
-            # 读取文件内容
-            with open(temp_path, 'r', encoding=self.encoding, errors='replace') as f:
-                content = f.read()
+            # 读取文件内容（GBK 剥离 UTF-8 BOM；UTF-16 直接解码）
+            with open(temp_path, 'rb') as f:
+                raw = f.read()
+            if self.encoding == 'utf-16':
+                content = raw.decode('utf-16', errors='replace')
+            else:
+                if raw[:3] == b'\xef\xbb\xbf':
+                    raw = raw[3:]
+                content = raw.decode('gbk', errors='replace')
             
             # 显示内容
             self.text_editor.delete(1.0, tk.END)
@@ -152,20 +158,20 @@ class FileEditorDialog:
             self._log(f"加载文件失败: {str(e)}")
     
     def _detect_encoding(self, file_path):
-        """检测文件编码"""
+        """检测文件编码（统一 GBK/ANSI；仅 UTF-16 单独识别）"""
         try:
             from utils import FileHelper
             return FileHelper.detect_encoding(file_path)
         except:
-            return 'utf-8'
+            return 'gbk'
     
     def _save_file(self):
         """保存文件"""
         try:
             # 获取编辑器内容
             content = self.text_editor.get(1.0, tk.END)
-            
-            # 保存到临时文件
+
+            # 保存到临时文件（按所选编码写入，不产生 BOM）
             encoding = self.encoding_var.get()
             with open(self.temp_file, 'w', encoding=encoding, errors='replace') as f:
                 f.write(content)
@@ -202,7 +208,7 @@ class FileEditorDialog:
             # 获取编辑器内容
             content = self.text_editor.get(1.0, tk.END)
             
-            # 保存到本地
+            # 保存到本地（按所选编码写入，不产生 BOM）
             encoding = self.encoding_var.get()
             with open(save_path, 'w', encoding=encoding, errors='replace') as f:
                 f.write(content)
@@ -220,13 +226,17 @@ class FileEditorDialog:
         try:
             encoding = self.encoding_var.get()
             if self.temp_file and os.path.exists(self.temp_file):
-                with open(self.temp_file, 'r', encoding=encoding, errors='replace') as f:
-                    content = f.read()
-                
+                with open(self.temp_file, 'rb') as f:
+                    raw = f.read()
+                # GBK 系列剥离 UTF-8 BOM
+                if encoding in ('gbk', 'gb2312') and raw[:3] == b'\xef\xbb\xbf':
+                    raw = raw[3:]
+                content = raw.decode(encoding, errors='replace')
+
                 self.text_editor.delete(1.0, tk.END)
                 self.text_editor.insert(1.0, content)
                 self._update_line_numbers()
-                
+
                 self.status_var.set(f"编码已切换为: {encoding}")
         except Exception as e:
             messagebox.showerror("编码切换失败", f"无法使用编码 {encoding}: {str(e)}")
