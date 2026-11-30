@@ -1,4 +1,4 @@
-('D:\\python_robot\\RobotTool\\build\\机械臂备份工具0312\\PYZ-00.pyz',
+('D:\\python_robot\\RobotTool\\build\\机械臂备份工具0313\\PYZ-00.pyz',
  [('__future__',
    'C:\\Program Files\\Python312\\Lib\\__future__.py',
    'PYMODULE'),

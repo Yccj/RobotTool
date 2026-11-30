@@ -6,7 +6,7 @@ echo.
 if exist build rmdir /s /q build
 if exist dist rmdir /s /q dist
 
-python -m PyInstaller --onefile --windowed --name "机械臂备份工具0312" ^
+python -m PyInstaller --onefile --windowed --name "机械臂备份工具0313" ^
 --add-data "config.py;." ^
 --add-data "models.py;." ^
 --add-data "utils.py;." ^
@@ -24,7 +24,7 @@ mian.py
 if %errorlevel% equ 0 (
     echo.
     echo 打包成功！
-    echo 输出文件: dist\机械臂备份工具0312.exe
+    echo 输出文件: dist\机械臂备份工具0313.exe
 ) else (
     echo.
     echo 打包失败！
